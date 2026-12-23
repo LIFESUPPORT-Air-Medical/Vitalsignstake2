@@ -1,0 +1,935 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vital Signs Trend</title>
+<style>
+  /* ---- Shared CSS (PCR App Standards 6.5) ---- */
+  :root{
+    --ink:#1f2d3a; --muted:#5b6b78; --line:#c9d3dc; --head:#eef3f6; --side:#f7f9fb;
+    --accent:#1b5e7a; --ok:#2e7d4f; --okbg:#e8f5ec; --err:#b42318; --errbg:#fdecea;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:transparent;color:var(--ink);
+    font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:6px;background:#fff}
+  table{border-collapse:separate;border-spacing:0;min-width:100%}
+  th,td{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:6px;vertical-align:top;background:#fff;text-align:left}
+  thead th{background:var(--head);font-weight:600}
+  .rowh{position:sticky;left:0;z-index:2;min-width:170px;width:170px;background:var(--side);box-shadow:1px 0 0 var(--line)}
+  .col{min-width:146px;width:146px}
+  input{font:inherit;color:inherit;width:100%;border:1px solid var(--line);border-radius:4px;padding:7px 8px;background:#fff;min-height:38px}
+  input:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:var(--accent)}
+  select{font:inherit;font-size:13px;width:100%;padding:5px 6px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--ink);min-height:32px}
+  .btn{border:1px solid var(--accent);background:#fff;color:var(--accent);padding:8px 14px;min-height:40px;font-weight:600;border-radius:4px}
+  .btn.quiet{border-color:var(--line);color:var(--muted)}
+  .mini{border:1px solid var(--line);background:#fff;color:var(--accent);font-size:13px;padding:3px 8px;min-height:28px;border-radius:4px}
+  .msg{font-size:12px;color:var(--err);font-weight:600;margin-top:4px}
+  .need{background:var(--errbg) !important}
+  .missing{border-color:var(--err) !important}
+  .signed{background:var(--okbg) !important}
+  .status{margin-top:8px;font-size:14px;color:var(--muted)}
+  .status.bad{color:var(--err);font-weight:600}
+
+  /* ---- Vital signs app ---- */
+  .app{padding:2px 2px 6px}
+  tr > *:last-child{border-right:0}
+  tfoot tr > *{border-bottom:0}
+  thead .rowh{z-index:3;background:var(--head)}
+  tfoot th, tfoot td{background:var(--side)}
+  input{-webkit-appearance:none;appearance:none}
+  button{font:inherit;cursor:pointer}
+  button:focus-visible, select:focus{outline:2px solid var(--accent);outline-offset:-1px}
+  .dt input{padding:5px 6px;font-size:14px;min-height:34px}
+  .dt input + input{margin-top:4px}
+  .colbar{display:flex;justify-content:space-between;align-items:center;gap:4px;margin-bottom:4px}
+  .x{border:0;background:transparent;color:var(--muted);font-size:18px;line-height:1;padding:2px 6px;min-height:28px;flex:none;border-radius:4px}
+  .x.arm{color:#fff;background:var(--err);font-size:12px;padding:5px 6px}
+  thead th.signed{box-shadow:inset 0 3px 0 var(--ok)}
+  .cmsg{display:none}
+  .cmsg.show{display:block}
+  .tzlabel{display:block;font-weight:400;font-size:12px;color:var(--muted);margin-top:4px}
+  select.tzsel{font-weight:600;margin-top:2px}
+  .local{font-size:12px;color:var(--muted);margin-top:3px;min-height:1em}
+  .local .rcv{display:block;color:var(--accent);font-weight:600}
+  .clock{display:block;font-weight:600;font-size:12px;color:var(--accent);margin-top:6px}
+  .clock span{display:block;font-weight:400;color:var(--muted)}
+  .vname{font-weight:600}
+  .vsub{font-size:12px;color:var(--muted)}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+  .pairrow, .o2row{display:flex;gap:4px;align-items:center}
+  .pairrow input{min-width:0;flex:1 1 50%;text-align:center}
+  .pairrow span{color:var(--muted)}
+  .o2row input{flex:1 1 42%;min-width:0}
+  .o2row select{flex:1 1 58%;min-width:0;min-height:38px}
+  .initials input{text-transform:uppercase;text-align:center;font-weight:600}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  #preview{display:none;margin-top:10px;max-width:100%;border:1px solid var(--line);border-radius:4px;background:#fff}
+  #preview.show{display:block}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="scroll"><table id="grid" aria-label="Vital signs trend"></table></div>
+  <div class="actions">
+    <button type="button" class="btn" id="addTime">Add time</button>
+    <button type="button" class="btn quiet" id="sortTimes">Sort by time</button>
+    <button type="button" class="btn quiet" id="togglePreview" aria-expanded="true">Hide preview</button>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <img id="preview" class="show" alt="Preview of the vital signs record as it will appear in the PDF">
+</div>
+
+<script>
+(function () {
+  var grid = document.getElementById('grid');
+  var statusEl = document.getElementById('status');
+  var root = document.getElementById('app');
+  var uid = 0, booted = false, lastH = 0, sendTimer = null;
+  var state = { cols: [] };
+  var APP = 'Vital Signs Trend';
+
+  function nid() { return 'k' + (++uid); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function filled(v) { return String(v == null ? '' : v).trim() !== ''; }
+  function isNumber(v) { return /^\s*(\d+(\.\d*)?|\.\d+)\s*$/.test(v || ''); }
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  // ---------- Rows (fixed items) ----------
+  // Units are fixed per vital, so they are shown in the row label rather than as a dropdown.
+  var ROWS = [
+    { key: 'nibp', label: 'NIBP', unit: 'mmHg', pair: ['sys', 'dia'], graphed: true },
+    { key: 'abp',  label: 'ABP',  unit: 'mmHg', pair: ['asys', 'adia'], graphed: true },
+    { key: 'map',  label: 'MAP',  unit: 'mmHg', graphed: true },
+    { key: 'hr',   label: 'HR',   unit: 'bpm',  graphed: true },
+    { key: 'rr',   label: 'RR',   unit: '/min' },
+    { key: 'temp', label: 'Temp', unit: '°C' },
+    { key: 'spo2', label: 'SpO2', unit: '%', min: 0, max: 100 },
+    { key: 'o2',   label: 'O2',   unit: 'RA or lpm', o2: true },
+    { key: 'fio2', label: 'FiO2', unit: '%', min: 21, max: 100 },
+    { key: 'flow', label: 'Flow', unit: 'L/min' }
+  ];
+  var FIELDS = ['sys', 'dia', 'asys', 'adia', 'map', 'hr', 'rr', 'temp', 'spo2', 'o2amt', 'o2mode', 'fio2', 'flow'];
+  var NUMERIC = ['sys', 'dia', 'asys', 'adia', 'map', 'hr', 'rr', 'temp', 'spo2', 'o2amt', 'fio2', 'flow'];
+  // Graph lines (chart colours: see note at the end of the reply / standards section 6)
+  var SERIES = [
+    { f: 'sys',  label: 'NIBP sys', color: '#1b5e7a' },
+    { f: 'dia',  label: 'NIBP dia', color: '#7fb0c4' },
+    { f: 'asys', label: 'ABP sys',  color: '#6b3a8c' },
+    { f: 'adia', label: 'ABP dia',  color: '#b79ad0' },
+    { f: 'map',  label: 'MAP',      color: '#2e7d4f', dashed: true },
+    { f: 'hr',   label: 'HR',       color: '#b42318' }
+  ];
+  var ROWCOLOR = { nibp: '#1b5e7a', abp: '#6b3a8c', map: '#2e7d4f', hr: '#b42318' };
+
+  // ---------- Time zones (standards section 3) ----------
+  var zoneMins = 0, zoneSet = false;      // record (sending) zone: mandatory, no default
+  var rcvMins = null;                     // receiving facility zone: mandatory, no default
+  function offsetLabel(mins) {
+    if (!mins) return 'UTC';
+    var a = Math.abs(mins), h = Math.floor(a / 60), m = a % 60;
+    return 'UTC' + (mins < 0 ? '−' : '+') + h + (m ? ':' + pad(m) : '');
+  }
+  function parseZone(v) {
+    if (/^\s*UTC\s*$/i.test(String(v || ''))) return 0;
+    var m = /^\s*(?:UTC)?\s*([+\-−])?\s*(\d{1,2})(?::?(\d{2}))?\s*$/i.exec(String(v || ''));
+    if (!m) return null;
+    var mins = (+m[2]) * 60 + (+(m[3] || 0));
+    if (m[1] === '-' || m[1] === '−') mins = -mins;
+    return (mins >= -720 && mins <= 840) ? mins : null;
+  }
+  function zoneName() { return offsetLabel(zoneMins); }
+  function zoneDate(ms) {
+    var d = new Date(ms);
+    return { date: d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()),
+             time: pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()), d: d };
+  }
+  // Always works from UTC, so the phone's own time zone never matters.
+  function stampNow(c) { var z = zoneDate(Date.now() + zoneMins * 60000); c.date = z.date; c.time = z.time; }
+  function todayInZone() { return zoneDate(Date.now() + zoneMins * 60000).date; }
+  function instant(c) {
+    var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.date || ''), tm = /^(\d{2}):(\d{2})/.exec(c.time || '');
+    if (!dm || !tm) return null;
+    return Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +tm[1], +tm[2]) - zoneMins * 60000;
+  }
+  function localHint(c) {
+    var ms = instant(c); if (ms == null) return '';
+    var d = new Date(ms), dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.date);
+    var same = d.getFullYear() === +dm[1] && d.getMonth() === +dm[2] - 1 && d.getDate() === +dm[3];
+    return 'Device time ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + (same ? '' : ' (' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ')');
+  }
+  function receivingTime(c) {
+    if (rcvMins === null) return null;
+    var ms = instant(c); if (ms == null) return null;
+    var z = zoneDate(ms + rcvMins * 60000);
+    return { date: z.date, time: z.time, sameDay: z.date === c.date, dayLabel: z.d.getUTCDate() + ' ' + MONTHS[z.d.getUTCMonth()] };
+  }
+  var FUTURE_GRACE = 5 * 60000;
+  function isFuture(c) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(c.date || '')) return false;
+    var ms = instant(c);
+    if (ms == null) return c.date > todayInZone();
+    return ms > Date.now() + FUTURE_GRACE;
+  }
+  // Changing the record zone converts existing entries so each still marks the same moment.
+  function shiftCol(c, delta) {
+    var tm = /^(\d{2}):(\d{2})/.exec(c.time || '');
+    if (!tm || !delta) return;
+    var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.date || '');
+    var base = dm ? Date.UTC(+dm[1], +dm[2] - 1, +dm[3], +tm[1], +tm[2]) : Date.UTC(2000, 0, 1, +tm[1], +tm[2]);
+    var z = zoneDate(base + delta * 60000);
+    if (dm) c.date = z.date;
+    c.time = z.time;
+  }
+
+  function blankCol(fill) { var c = { id: nid(), date: '', time: '', initials: '', v: {} }; if (fill) stampNow(c); return c; }
+  function hasData(c) { return FIELDS.some(function (f) { return filled(c.v[f]); }); }
+
+  // ---------- Small DOM helpers ----------
+  function el(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (k === 'class') e.className = attrs[k];
+      else if (k === 'value') e.value = attrs[k];
+      else e.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function onEdit(input, fn) { input.addEventListener('input', fn); input.addEventListener('change', fn); return input; }
+  function sortOnBlur(input) { input.addEventListener('blur', scheduleSort); return input; }
+  function removeBtn(fn, label) {
+    var b = el('button', { type: 'button', 'class': 'x', 'aria-label': label, title: label }, ['×']), t;
+    b.addEventListener('click', function () {
+      if (b.classList.contains('arm')) { clearTimeout(t); fn(); return; }
+      b.classList.add('arm'); b.textContent = 'Remove?';
+      t = setTimeout(function () { b.classList.remove('arm'); b.textContent = '×'; }, 3000);
+    });
+    return b;
+  }
+
+  // ---------- Chronological order ----------
+  function colKey(c) { return (filled(c.date) && filled(c.time)) ? c.date + 'T' + c.time : null; }
+  function orderedCols() {
+    var done = [], rest = [];
+    state.cols.forEach(function (c) { (colKey(c) ? done : rest).push(c); });
+    done.sort(function (a, b) { var ka = colKey(a), kb = colKey(b); return ka < kb ? -1 : ka > kb ? 1 : 0; });
+    return done.concat(rest);
+  }
+  function sortScreen() {
+    var next = orderedCols(), moved = next.some(function (c, i) { return c !== state.cols[i]; });
+    if (moved) state.cols = next;
+    return moved;
+  }
+  var sortTimer = null;
+  function scheduleSort() { clearTimeout(sortTimer); sortTimer = setTimeout(function () { if (sortScreen()) { render(); changed(); } }, 150); }
+
+  // ---------- Grid ----------
+  function numInput(c, f, label, ph) {
+    return onEdit(el('input', { type: 'text', inputmode: 'decimal', value: c.v[f] || '', placeholder: ph || '', autocomplete: 'off',
+      'class': 'vin', 'data-f': f, 'data-col': c.id, 'data-fk': f + ':' + c.id, 'aria-label': label }),
+      function (e) { c.v[f] = e.target.value; changed(); });
+  }
+  function zoneSelect(cls, label, current, isSet, onPick) {
+    var sel = el('select', { 'class': 'tzsel ' + cls, 'aria-label': label, 'data-fk': cls });
+    var none = el('option', { value: '' }, ['Select time zone…']);
+    if (!isSet) none.selected = true;
+    sel.appendChild(none);
+    for (var m = -720; m <= 840; m += 30) {
+      var o = el('option', { value: String(m) }, [offsetLabel(m)]);
+      if (isSet && m === current) o.selected = true;
+      sel.appendChild(o);
+    }
+    sel.addEventListener('change', function () { if (sel.value !== '') onPick(parseInt(sel.value, 10)); });
+    return el('label', { 'class': 'tzlabel' }, [label, sel, el('div', { 'class': 'msg cmsg', 'data-zmsg': cls }, ['Time zone required'])]);
+  }
+
+  function render() {
+    var act = document.activeElement, fk = act && act.getAttribute && act.getAttribute('data-fk');
+    grid.textContent = '';
+    var oneCol = state.cols.length === 1;
+
+    var hr = el('tr', null, [el('th', { 'class': 'rowh', scope: 'col' }, ['Vital sign',
+      zoneSelect('tz-record', 'Record time zone (sending)', zoneMins, zoneSet, function (next) {
+        var delta = next - zoneMins;
+        state.cols.forEach(function (c) { shiftCol(c, delta); });
+        zoneMins = next; zoneSet = true; render(); changed();
+      }),
+      zoneSelect('tz-rcv', 'Receiving facility time zone', rcvMins, rcvMins !== null, function (next) {
+        rcvMins = next; render(); changed();
+      }),
+      el('span', { 'class': 'clock' })])]);
+    state.cols.forEach(function (c, i) {
+      var n = i + 1;
+      var bar = el('div', { 'class': 'colbar' }, [el('button', { type: 'button', 'class': 'mini', 'aria-label': 'Set time ' + n + ' to now' }, ['Now'])]);
+      bar.firstChild.addEventListener('click', function () { stampNow(c); sortScreen(); render(); changed(); });
+      if (!oneCol) bar.appendChild(removeBtn(function () { state.cols.splice(state.cols.indexOf(c), 1); render(); changed(); }, 'Remove time ' + n));
+      hr.appendChild(el('th', { 'class': 'col dt', 'data-col': c.id, scope: 'col' }, [
+        bar,
+        sortOnBlur(onEdit(el('input', { type: 'date', value: c.date, max: todayInZone(), 'class': 'cdate', 'data-fk': 'd:' + c.id, 'aria-label': 'Date, time ' + n }),
+          function (e) { c.date = e.target.value; changed(); })),
+        sortOnBlur(onEdit(el('input', { type: 'time', value: c.time, 'class': 'ctime', 'data-fk': 't:' + c.id, 'aria-label': 'Time ' + n }),
+          function (e) { c.time = e.target.value; changed(); })),
+        el('div', { 'class': 'local' }),
+        el('div', { 'class': 'msg cmsg' })
+      ]));
+    });
+    grid.appendChild(el('thead', null, [hr]));
+
+    var tb = el('tbody');
+    ROWS.forEach(function (row) {
+      var name = el('div', { 'class': 'vname' }, [ROWCOLOR[row.key] ? el('span', { 'class': 'sw', style: 'background:' + ROWCOLOR[row.key] }) : null, row.label]);
+      var tr = el('tr', null, [el('th', { 'class': 'rowh', scope: 'row' }, [name,
+        el('div', { 'class': 'vsub' }, [row.unit + (row.graphed ? ' · graphed' : '')])])]);
+      state.cols.forEach(function (c, i) {
+        var at = ' at time ' + (i + 1), body;
+        if (row.pair) {
+          body = el('div', { 'class': 'pairrow' }, [
+            numInput(c, row.pair[0], row.label + ' systolic' + at, 'Sys'), el('span', null, ['/']),
+            numInput(c, row.pair[1], row.label + ' diastolic' + at, 'Dia')]);
+        } else if (row.o2) {
+          var sel = el('select', { 'class': 'o2mode', 'data-f': 'o2mode', 'data-col': c.id, 'data-fk': 'o2mode:' + c.id, 'aria-label': 'O2 unit' + at });
+          [['', 'Unit'], ['RA', 'RA'], ['lpm', 'lpm']].forEach(function (o) {
+            var op = el('option', { value: o[0] }, [o[1]]); if ((c.v.o2mode || '') === o[0]) op.selected = true; sel.appendChild(op);
+          });
+          sel.addEventListener('change', function () { c.v.o2mode = sel.value; changed(); });
+          body = el('div', { 'class': 'o2row' }, [numInput(c, 'o2amt', 'O2 amount' + at, 'Amount'), sel]);
+        } else {
+          body = numInput(c, row.key, row.label + at, row.unit);
+        }
+        tr.appendChild(el('td', { 'class': 'col', 'data-col': c.id }, [body,
+          el('div', { 'class': 'msg cmsg', 'data-row': row.key, 'data-col': c.id })]));
+      });
+      tb.appendChild(tr);
+    });
+    grid.appendChild(tb);
+
+    var fr = el('tr', null, [el('th', { 'class': 'rowh', scope: 'row' }, ['Initials'])]);
+    state.cols.forEach(function (c, i) {
+      fr.appendChild(el('td', { 'class': 'col initials', 'data-col': c.id }, [
+        onEdit(el('input', { type: 'text', value: c.initials, maxlength: '4', autocomplete: 'off', 'data-fk': 'i:' + c.id,
+          autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Initials, time ' + (i + 1) }),
+          function (e) { c.initials = e.target.value.toUpperCase().replace(/[^A-Z]/g, ''); e.target.value = c.initials; changed(); }),
+        el('div', { 'class': 'msg cmsg' }, ['Initials required'])
+      ]));
+    });
+    grid.appendChild(el('tfoot', null, [fr]));
+
+    validate();
+    updateClock();
+    resize();
+    if (fk) { var back = grid.querySelector('[data-fk="' + fk + '"]'); if (back) try { back.focus({ preventScroll: true }); } catch (e) { back.focus(); } }
+  }
+
+  function updateClock() {
+    var box = grid.querySelector('.clock'); if (!box) return;
+    var d = new Date(), z = zoneDate(d.getTime() + zoneMins * 60000);
+    box.textContent = zoneSet ? 'Now ' + z.time + ' ' + zoneName() : 'Now — choose a time zone';
+    box.appendChild(el('span', null, ['Phone ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ' (' + offsetLabel(-d.getTimezoneOffset()) + ')']));
+  }
+  setInterval(function () { updateClock(); validate(); }, 15000);
+
+  // ---------- Validation (standards sections 4 and 5) ----------
+  // Returns the problem with one row in one column, or '' if it is fine.
+  function cellProblem(c, row) {
+    var v = c.v, bad = [];
+    function num(f) { return filled(v[f]) && !isNumber(v[f]) ? (bad.push(f), true) : false; }
+    if (row.pair) {
+      var a = row.pair[0], b = row.pair[1];
+      var n1 = num(a), n2 = num(b);
+      if (n1 || n2) return { msg: 'Numbers only', fields: bad, kind: 'num' };
+      if (filled(v[a]) && filled(v[b]) && +v[b] >= +v[a]) return { msg: 'Diastolic must be lower', fields: [a, b], kind: 'bp' };
+      return null;
+    }
+    if (row.o2) {
+      if (num('o2amt')) return { msg: 'Numbers only', fields: bad, kind: 'num' };
+      if (v.o2mode === 'RA' && filled(v.o2amt)) return { msg: 'Clear amount for RA', fields: ['o2amt'], kind: 'o2' };
+      if (v.o2mode === 'lpm' && !filled(v.o2amt)) return { msg: 'Amount required', fields: ['o2amt'], kind: 'o2' };
+      if (filled(v.o2amt) && !filled(v.o2mode)) return { msg: 'Unit required', fields: ['o2mode'], kind: 'o2' };
+      return null;
+    }
+    if (num(row.key)) return { msg: 'Numbers only', fields: bad, kind: 'num' };
+    // MAP from the Zoll is mandatory whenever an arterial pressure is charted.
+    if (row.key === 'map' && !filled(v.map) && (filled(v.asys) || filled(v.adia)))
+      return { msg: 'MAP required with ABP', fields: ['map'], kind: 'map' };
+    if (filled(v[row.key]) && row.max != null && (+v[row.key] < row.min || +v[row.key] > row.max))
+      return { msg: row.min + '–' + row.max + ' only', fields: [row.key], kind: 'range' };
+    return null;
+  }
+
+  function validate() {
+    var cnt = { init: 0, dt: 0, fut: 0, num: 0, bp: 0, o2: 0, range: 0, map: 0 };
+    state.cols.forEach(function (c) {
+      var has = hasData(c);
+      var dateMiss = has && !filled(c.date), timeMiss = has && !filled(c.time);
+      var initMiss = has && !filled(c.initials), fut = isFuture(c), cellBad = false;
+      if (initMiss) cnt.init++;
+      if (dateMiss || timeMiss) cnt.dt++;
+      if (fut) cnt.fut++;
+
+      grid.querySelectorAll('[data-col="' + c.id + '"].vin, [data-col="' + c.id + '"].o2mode').forEach(function (i) { i.classList.remove('need', 'missing'); });
+      ROWS.forEach(function (row) {
+        var p = cellProblem(c, row), m = grid.querySelector('.cmsg[data-row="' + row.key + '"][data-col="' + c.id + '"]');
+        if (p) {
+          cellBad = true; cnt[p.kind]++;
+          p.fields.forEach(function (f) { var i = grid.querySelector('[data-f="' + f + '"][data-col="' + c.id + '"]'); if (i) i.classList.add('need', 'missing'); });
+        }
+        if (m) { m.textContent = p ? p.msg : ''; m.classList.toggle('show', !!p); }
+      });
+
+      var signed = has && !initMiss && !dateMiss && !timeMiss && !fut && !cellBad;
+      grid.querySelectorAll('[data-col="' + c.id + '"]').forEach(function (cell) {
+        if (cell.tagName === 'TD' || cell.tagName === 'TH') cell.classList.toggle('signed', signed);
+        if (cell.classList.contains('initials')) {
+          cell.classList.toggle('need', initMiss);
+          cell.querySelector('input').classList.toggle('missing', initMiss);
+          cell.querySelector('.cmsg').classList.toggle('show', initMiss);
+        }
+      });
+      var th = grid.querySelector('thead th[data-col="' + c.id + '"]');
+      if (th) {
+        th.classList.toggle('need', dateMiss || timeMiss || fut);
+        th.querySelector('.cdate').classList.toggle('missing', dateMiss || fut);
+        th.querySelector('.ctime').classList.toggle('missing', timeMiss || (fut && filled(c.time)));
+        th.querySelector('.cdate').max = todayInZone();
+        var hint = th.querySelector('.local');
+        hint.textContent = localHint(c);
+        var rt = receivingTime(c);
+        if (rt) hint.appendChild(el('span', { 'class': 'rcv' }, ['Receiving ' + rt.time + (rt.sameDay ? '' : ' (' + rt.dayLabel + ')')]));
+        var cm = th.querySelector('.cmsg');
+        cm.textContent = fut ? 'Can’t be in the future' : dateMiss && timeMiss ? 'Date and time required' : dateMiss ? 'Date required' : timeMiss ? 'Time required' : '';
+        cm.classList.toggle('show', dateMiss || timeMiss || fut);
+      }
+    });
+
+    var zoneMiss = !zoneSet, rcvMiss = rcvMins === null;
+    [['tz-record', zoneMiss], ['tz-rcv', rcvMiss]].forEach(function (z) {
+      var s = grid.querySelector('select.' + z[0]), m = grid.querySelector('[data-zmsg="' + z[0] + '"]');
+      if (s) { s.classList.toggle('missing', z[1]); s.classList.toggle('need', z[1]); }
+      if (m) m.classList.toggle('show', z[1]);
+    });
+
+    function n(k, one, many) { return k === 1 ? one : k + ' ' + many; }
+    var parts = [];
+    if (zoneMiss) parts.push('Choose the record time zone.');
+    if (rcvMiss) parts.push('Choose the receiving facility time zone.');
+    if (cnt.num) parts.push(n(cnt.num, '1 value isn’t a number.', 'values aren’t numbers.'));
+    if (cnt.bp) parts.push(n(cnt.bp, '1 blood pressure has diastolic not lower than systolic.', 'blood pressures have diastolic not lower than systolic.'));
+    if (cnt.map) parts.push(n(cnt.map, '1 time has ABP but no MAP.', 'times have ABP but no MAP.'));
+    if (cnt.range) parts.push(n(cnt.range, '1 value is out of range.', 'values are out of range.'));
+    if (cnt.o2) parts.push(n(cnt.o2, '1 O2 entry needs its amount or unit fixed.', 'O2 entries need their amount or unit fixed.'));
+    if (cnt.fut) parts.push(n(cnt.fut, '1 time is in the future.', 'times are in the future.'));
+    if (cnt.dt) parts.push(n(cnt.dt, '1 time with vitals is missing its date or time.', 'times with vitals are missing a date or time.'));
+    if (cnt.init) parts.push(n(cnt.init, '1 time with vitals has no initials.', 'times with vitals have no initials.'));
+    statusEl.textContent = parts.join(' ');
+    statusEl.className = 'status' + (parts.length ? ' bad' : '');
+    return parts.length === 0;
+  }
+
+  // ---------- Text value (standards 6.6 text mode) ----------
+  function rowText(c, row) {
+    var v = c.v;
+    if (row.pair) {
+      var a = v[row.pair[0]], b = v[row.pair[1]];
+      if (!filled(a) && !filled(b)) return '';
+      return (filled(a) ? a.trim() : '–') + '/' + (filled(b) ? b.trim() : '–') + ' ' + row.unit;
+    }
+    if (row.o2) {
+      if (v.o2mode === 'RA') return 'RA';
+      if (filled(v.o2amt) || v.o2mode === 'lpm') return (filled(v.o2amt) ? v.o2amt.trim() : '–') + ' lpm';
+      return '';
+    }
+    if (!filled(v[row.key])) return '';
+    return v[row.key].trim() + (row.unit === '%' ? '%' : ' ' + row.unit);
+  }
+  function dataCols() { return orderedCols().filter(function (c) { return hasData(c) || filled(c.initials); }); }
+  function serialize() {
+    var lines = [];
+    if (zoneSet) lines.push('Time zone: ' + zoneName());
+    if (rcvMins !== null) lines.push('Receiving time zone: ' + offsetLabel(rcvMins));
+    var cols = dataCols();
+    var used = ROWS.filter(function (r) { return cols.some(function (c) { return rowText(c, r); }); }).map(function (r) { return r.label; });
+    if (used.length) lines.push('Vital signs: ' + used.join(' ; '));
+    cols.forEach(function (c) {
+      var rt = receivingTime(c);
+      lines.push((c.date || '(no-date)') + ' ' + (c.time ? c.time + (zoneSet && !zoneMins ? 'Z' : '') : '(no-time)') +
+        ' | Initials: ' + (filled(c.initials) ? c.initials.trim() : '—') + (rt ? ' | Receiving: ' + rt.date + ' ' + rt.time : ''));
+      ROWS.forEach(function (r) { var t = rowText(c, r); if (t) lines.push('  - ' + r.label + ': ' + t); });
+    });
+    return lines.join('\n');
+  }
+  function parse(text) {
+    if (!text || typeof text !== 'string') return false;
+    var cols = [], cur = null, byLabel = {};
+    ROWS.forEach(function (r) { byLabel[r.label] = r; });
+    text.split(/\r?\n/).forEach(function (l) {
+      var m;
+      if ((m = l.match(/^Receiving time zone: (.*)$/))) { var rz = parseZone(m[1]); if (rz !== null) rcvMins = rz; }
+      else if ((m = l.match(/^Time zone: (.*)$/))) { var z = parseZone(m[1]); if (z !== null) { zoneMins = z; zoneSet = true; } }
+      else if ((m = l.match(/^(\S+) (\S+) \| Initials: (.*)$/))) {
+        var ini = m[3].split(' | ')[0].trim();
+        cur = { id: nid(), date: m[1] === '(no-date)' ? '' : m[1], time: m[2] === '(no-time)' ? '' : m[2].replace(/Z$/i, ''),
+          initials: ini === '—' ? '' : ini, v: {} };
+        cols.push(cur);
+      } else if (cur && (m = l.match(/^\s+- ([^:]+): (.*)$/))) {
+        var row = byLabel[m[1].trim()], val = m[2].trim();
+        if (!row) return;
+        function clean(x) { return x === '–' ? '' : x; }
+        if (row.pair) {
+          var pm = /^(\S+)\/(\S+)/.exec(val); if (pm) { cur.v[row.pair[0]] = clean(pm[1]); cur.v[row.pair[1]] = clean(pm[2]); }
+        } else if (row.o2) {
+          if (val === 'RA') cur.v.o2mode = 'RA';
+          else { var om = /^(\S+) lpm$/.exec(val); if (om) { cur.v.o2mode = 'lpm'; cur.v.o2amt = clean(om[1]); } }
+        } else {
+          cur.v[row.key] = val.replace(/\s*(%|mmHg|bpm|\/min|°C|L\/min)$/, '');
+        }
+      }
+    });
+    if (!cols.length) return zoneSet || rcvMins !== null;
+    state.cols = cols;
+    return true;
+  }
+
+  // ---------- Graphs ----------
+  var maxPerGraph = 20;   // times per graph
+  var EVEN_UP_TO = 10;    // up to this many times, all evenly spaced
+  var KEEP_WIDE = 5;      // past that, the latest 5 keep full spacing and older times squeeze together
+  function graphCols() {
+    return orderedCols().filter(function (c) {
+      return colKey(c) && SERIES.some(function (s) { return isNumber(c.v[s.f]); });
+    });
+  }
+  function graphScale(cols) {
+    var vals = [];
+    cols.forEach(function (c) { SERIES.forEach(function (s) { if (isNumber(c.v[s.f])) vals.push(+c.v[s.f]); }); });
+    if (!vals.length) return null;
+    var lo = Math.max(0, Math.floor((Math.min.apply(null, vals) - 10) / 10) * 10);
+    var hi = Math.ceil((Math.max.apply(null, vals) + 10) / 10) * 10;
+    hi = lo + Math.max(1, Math.ceil((hi - lo) / 40)) * 40; // gridlines on round numbers
+    return { min: lo, max: hi };
+  }
+  // Draws one graph of up to maxPerGraph times into a 2D context.
+  function drawGraph(x, ox, oy, w, h, chunk, sc, prevDate) {
+    var F = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+    var pl = 36, pr = 12, pt = 10, pb = 24, pw = w - pl - pr, ph = h - pt - pb;
+    // Spacing: up to 10 times sit on an even 10-slot grid. From the 11th time, the latest 5
+    // keep that full spacing at the right and the older ones condense into the space left over.
+    var n = chunk.length, wide = pw / (EVEN_UP_TO - 1), xs = [];
+    if (n <= EVEN_UP_TO) for (var q = 0; q < n; q++) xs.push(ox + pl + q * wide);
+    else {
+      var older = n - KEEP_WIDE, narrow = (pw - (KEEP_WIDE - 1) * wide) / older;
+      for (var q2 = 0; q2 < n; q2++) xs.push(ox + pl + (q2 <= older ? q2 * narrow : older * narrow + (q2 - older) * wide));
+    }
+    function X(i) { return xs[i]; }
+    function Y(v) { return oy + pt + ph - (v - sc.min) / (sc.max - sc.min) * ph; }
+    x.save();
+    x.fillStyle = '#fff'; x.fillRect(ox, oy, w, h);
+    x.textBaseline = 'middle'; x.font = '11px ' + F; x.lineWidth = 1; x.setLineDash([]);
+    for (var g = 0; g <= 4; g++) {
+      var v = sc.min + (sc.max - sc.min) * g / 4, yy = Math.round(Y(v)) + 0.5;
+      x.strokeStyle = '#e3e8ec'; x.beginPath(); x.moveTo(ox + pl, yy); x.lineTo(ox + w - pr, yy); x.stroke();
+      x.fillStyle = '#5b6b78'; x.fillText(String(Math.round(v)), ox + 4, yy);
+    }
+    SERIES.forEach(function (s) {
+      x.strokeStyle = s.color; x.fillStyle = s.color; x.lineWidth = 2; x.setLineDash(s.dashed ? [6, 4] : []);
+      x.beginPath(); var started = false;
+      chunk.forEach(function (c, i) {
+        if (!isNumber(c.v[s.f])) return;
+        if (started) x.lineTo(X(i), Y(+c.v[s.f])); else x.moveTo(X(i), Y(+c.v[s.f]));
+        started = true;
+      });
+      x.stroke(); x.setLineDash([]);
+      chunk.forEach(function (c, i) { if (isNumber(c.v[s.f])) { x.beginPath(); x.arc(X(i), Y(+c.v[s.f]), 3.5, 0, Math.PI * 2); x.fill(); } });
+    });
+    x.fillStyle = '#5b6b78'; x.font = '11px ' + F;
+    var last = prevDate === null ? chunk[0].date : prevDate, lastX = -1e9;
+    chunk.forEach(function (c, i) {
+      // Label every time that has room; condensed older times are labelled where they fit.
+      var room = i === n - 1 || X(i + 1) - X(i) >= 40;
+      if (X(i) - lastX < 44 || (!room && X(i) - lastX < 88)) return;
+      lastX = X(i);
+      var lab = c.time;
+      if (c.date !== last) { var dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(c.date); lab = (+dm[3]) + ' ' + MONTHS[+dm[2] - 1] + ' ' + c.time; last = c.date; }
+      x.textAlign = 'center';
+      x.fillText(lab, Math.min(Math.max(X(i), ox + pl + 14), ox + w - 40), oy + h - 10);
+    });
+    x.textAlign = 'left';
+    x.strokeStyle = '#c9d3dc'; x.lineWidth = 1; x.strokeRect(ox + 0.5, oy + 0.5, w - 1, h - 1);
+    x.restore();
+  }
+  function chunks(cols) { var out = []; for (var i = 0; i < cols.length; i += maxPerGraph) out.push(cols.slice(i, i + maxPerGraph)); return out; }
+
+  // ---------- PDF image (standards 6.6) ----------
+  var mode = 'image', perBlock = 6;
+  function fmtDate(d) { var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? (+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1] : (d || ''); }
+  function fit(ctx, text, w) {
+    text = text || '';
+    if (ctx.measureText(text).width <= w) return text;
+    while (text.length && ctx.measureText(text + '…').width > w) text = text.slice(0, -1);
+    return text + '…';
+  }
+  // Draws the chosen grid blocks and/or trend graphs into one PNG.
+  // blocks / graphs: lists of indexes to draw; leave out to draw all (the preview).
+  function drawPage(blocks, graphs) {
+    var cols = dataCols();
+    if (!cols.length) return '';
+    var W = 760, LBL = 170, CW = (W - LBL) / perBlock, HEAD = 58, ROW = 36, RCV = rcvMins !== null ? 54 : 0, GAP = 22, TITLE = 30, LABEL = 22, S = 2;
+    var F = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
+    var nBlocks = Math.max(1, Math.ceil(cols.length / perBlock));
+    var gridH = HEAD + ROW * ROWS.length + ROW + RCV, blockH = LABEL + gridH;
+    var gcols = graphCols(), sc = graphScale(gcols), gparts = sc ? chunks(gcols) : [], GH = 210, GLAB = 20;
+    var bl = blocks || range(nBlocks), gl = (graphs || range(gparts.length)).filter(function (g) { return g < gparts.length; });
+    bl = bl.filter(function (b) { return b < nBlocks; });
+    if (!bl.length && !gl.length) return '';
+    var top0 = bl.length ? TITLE : 0;
+    var blocksH = bl.length ? bl.length * blockH + (bl.length - 1) * GAP : 0;
+    var graphH = gl.length ? (bl.length ? GAP : 0) + 22 + 18 + gl.length * (GLAB + GH) + (gl.length - 1) * 10 : 0;
+    var H = top0 + blocksH + graphH + 2;
+
+    var cv = document.createElement('canvas');
+    cv.width = W * S; cv.height = Math.ceil(H * S);
+    var x = cv.getContext('2d');
+    x.scale(S, S);
+    x.fillStyle = '#fff'; x.fillRect(0, 0, W, H);
+    x.textBaseline = 'middle';
+    var title = APP + ' (times ' + zoneName() + ')';
+    if (bl.length) { x.fillStyle = '#000'; x.font = '600 16px ' + F; x.fillText(title, 0, TITLE / 2 - 2); }
+    if (bl.length && rcvMins !== null) {
+      var tw = x.measureText(title).width;
+      x.font = '12px ' + F; x.fillStyle = '#1b5e7a';
+      x.fillText('Bottom row: receiving facility time (' + offsetLabel(rcvMins) + ')', Math.min(tw + 14, W - 270), TITLE / 2 - 1);
+    }
+
+    for (var pos = 0; pos < bl.length; pos++) {
+      var b = bl[pos];
+      var y0 = TITLE + pos * (blockH + GAP), top = y0 + LABEL;
+      var slice = cols.slice(b * perBlock, (b + 1) * perBlock);
+      var first = b * perBlock + 1, last = first + Math.max(slice.length, 1) - 1;
+      x.font = '12px ' + F; x.fillStyle = '#444';
+      x.fillText(first === last ? 'Time ' + first : 'Times ' + first + '–' + last, 0, y0 + LABEL / 2);
+      x.fillStyle = '#e9eef2'; x.fillRect(0, top, W, HEAD);
+      x.fillStyle = '#f4f6f8'; x.fillRect(0, top + HEAD + ROW * ROWS.length, W, ROW);
+      x.fillStyle = '#000'; x.font = '600 13px ' + F; x.fillText('Vital sign', 6, top + 13);
+      x.font = '11px ' + F; x.fillStyle = '#444';
+      x.fillText('Time given in sending', 6, top + 31); x.fillText('time zone: ' + zoneName(), 6, top + 45);
+      x.fillStyle = '#000';
+      slice.forEach(function (c, i) {
+        var cx = LBL + i * CW + 5;
+        x.font = '12px ' + F; x.fillText(fit(x, fmtDate(c.date) || 'No date', CW - 10), cx, top + 21);
+        x.font = '600 13px ' + F; x.fillText(fit(x, c.time ? c.time + (!zoneMins ? 'Z' : '') : 'No time', CW - 10), cx, top + 38);
+      });
+      ROWS.forEach(function (row, r) {
+        var ry = top + HEAD + r * ROW + ROW / 2;
+        x.font = '13px ' + F; x.fillStyle = '#000'; x.fillText(row.label, 6, ry - 7);
+        x.font = '11px ' + F; x.fillStyle = '#555'; x.fillText(row.unit, 6, ry + 9);
+        x.fillStyle = '#000'; x.font = '13px ' + F;
+        slice.forEach(function (c, i) { var t = rowText(c, row); if (t) x.fillText(fit(x, t, CW - 10), LBL + i * CW + 5, ry); });
+      });
+      var iy = top + HEAD + ROWS.length * ROW + ROW / 2;
+      x.font = '600 13px ' + F; x.fillText('Initials', 6, iy);
+      x.textAlign = 'center';
+      slice.forEach(function (c, i) { if (filled(c.initials)) x.fillText(c.initials.trim(), LBL + i * CW + CW / 2, iy); });
+      x.textAlign = 'left';
+      if (RCV) {
+        var rTop = top + HEAD + ROWS.length * ROW + ROW;
+        x.fillStyle = '#eef5f8'; x.fillRect(0, rTop, W, RCV);
+        x.fillStyle = '#1b5e7a'; x.font = '600 12px ' + F;
+        x.fillText('Receiving Facility', 6, rTop + 12); x.fillText('Date and Time', 6, rTop + 27);
+        x.font = '11px ' + F; x.fillText(offsetLabel(rcvMins), 6, rTop + 42);
+        slice.forEach(function (c, i) {
+          var rt = receivingTime(c), cx = LBL + i * CW + 5; if (!rt) return;
+          x.font = '12px ' + F; x.fillText(fit(x, fmtDate(rt.date), CW - 10), cx, rTop + 18);
+          x.font = '600 13px ' + F; x.fillText(fit(x, rt.time, CW - 10), cx, rTop + 36);
+        });
+        x.fillStyle = '#000';
+      }
+      x.strokeStyle = '#7a8792'; x.lineWidth = 1;
+      x.strokeRect(0.5, top + 0.5, W - 1, gridH);
+      x.beginPath();
+      for (var k = 0; k < perBlock; k++) { var lx = Math.round(LBL + k * CW) + 0.5; x.moveTo(lx, top); x.lineTo(lx, top + gridH); }
+      for (var rr = 0; rr <= ROWS.length + (RCV ? 1 : 0); rr++) { var ly = Math.round(top + HEAD + rr * ROW) + 0.5; x.moveTo(0, ly); x.lineTo(W, ly); }
+      x.stroke();
+    }
+
+    // Trend graphs under the grid blocks
+    if (gl.length) {
+      var gy = bl.length ? top0 + blocksH + GAP : 0;
+      x.fillStyle = '#000'; x.font = '600 14px ' + F; x.fillText('Trend (times ' + zoneName() + ')', 0, gy + 11);
+      var kx = 0, ky = gy + 22 + 9;
+      x.font = '12px ' + F;
+      SERIES.forEach(function (s) {
+        x.fillStyle = s.color; x.fillRect(kx, ky - 5, 10, 10);
+        x.fillStyle = '#000'; x.fillText(s.label, kx + 14, ky); kx += 14 + x.measureText(s.label).width + 16;
+      });
+      var yy = gy + 22 + 18;
+      gl.forEach(function (p) {
+        var ch = gparts[p], from = p * maxPerGraph + 1;
+        x.fillStyle = '#444'; x.font = '12px ' + F;
+        x.fillText(gparts.length > 1 ? 'Graph ' + (p + 1) + ' of ' + gparts.length + ' · times ' + from + '–' + (from + ch.length - 1) : 'Graph', 0, yy + GLAB / 2);
+        drawGraph(x, 0, yy + GLAB, W, GH, ch, sc, p ? gparts[p - 1][gparts[p - 1].length - 1].date : null);
+        yy += GLAB + GH + 10;
+      });
+    }
+    return cv.toDataURL('image/png');
+  }
+  function range(n) { var a = []; for (var i = 0; i < n; i++) a.push(i); return a; }
+  function blockCount() { return Math.max(1, Math.ceil(dataCols().length / perBlock)); }
+  function graphCount() { return graphScale(graphCols()) ? chunks(graphCols()).length : 0; }
+  // Whole layout, for the on-screen preview.
+  function drawBlocks() { var u = drawPage(); return u ? embedData(u, serialize()) : ''; }
+
+  // ---------- Images for the PDF: Jotform's "imagelinks" widget metadata (standards 7.3-7.5) ----------
+  // Each grid block and each trend graph is its own image, so a PDF page break only falls between them.
+  // The first image also carries the record's data, so drafts and edited submissions reopen.
+  function imageOutput() {
+    if (!dataCols().length) return serialize(); // nothing charted yet: keep the time zones for drafts
+    var items = [], nb = blockCount(), ng = graphCount();
+    for (var b = 0; b < nb; b++) {
+      var url = drawPage([b], []);
+      if (!url) continue;
+      var first = b * perBlock + 1;
+      items.push({ name: 'VITALS_times_' + first + '-' + (first + perBlock - 1) + '.png', base64: url });
+    }
+    for (var g = 0; g < ng; g++) {
+      var gu = drawPage([], [g]);
+      if (gu) items.push({ name: 'VITALS_graph_' + (g + 1) + '.png', base64: gu });
+    }
+    if (!items.length) return '';
+    items[0].base64 = embedData(items[0].base64, serialize());
+    try {
+      if (window.JFCustomWidgetUtils && JFCustomWidgetUtils.buildMetadata) return JFCustomWidgetUtils.buildMetadata('imagelinks', items);
+    } catch (e) {}
+    return JSON.stringify({ widget_metadata: { type: 'imagelinks', value: items } });
+  }
+  function readMetadata(v) {
+    try {
+      if (window.JFCustomWidgetUtils && JFCustomWidgetUtils.hasMetadata && JFCustomWidgetUtils.hasMetadata(v)) return JFCustomWidgetUtils.extractMetadata(v);
+    } catch (e) {}
+    try { var o = JSON.parse(v); if (o && o.widget_metadata && o.widget_metadata.value) return o.widget_metadata.value; } catch (e) {}
+    return null;
+  }
+  function jotformOrigin() {
+    try { if (document.referrer) return new URL(document.referrer).origin; } catch (e) {}
+    return 'https://www.jotform.com';
+  }
+
+  // ---------- Record data inside the PNG (so drafts reopen) ----------
+  var CRC_T = (function () { var t = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(b) { var c = 0xFFFFFFFF; for (var i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function b64ToBytes(b64) { var s = atob(b64), a = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; }
+  function bytesToB64(a) { var s = ''; for (var i = 0; i < a.length; i += 0x8000) s += String.fromCharCode.apply(null, a.subarray(i, i + 0x8000)); return btoa(s); }
+  var DATA_KEY = 'vitals-data';
+  function embedData(dataUrl, text) {
+    try {
+      var png = b64ToBytes(dataUrl.split(',')[1]), val = bytesToB64(new TextEncoder().encode(text || ''));
+      var typed = new Uint8Array(4 + DATA_KEY.length + 1 + val.length), i, o = 0;
+      [116, 69, 88, 116].forEach(function (v) { typed[o++] = v; });
+      for (i = 0; i < DATA_KEY.length; i++) typed[o++] = DATA_KEY.charCodeAt(i);
+      typed[o++] = 0;
+      for (i = 0; i < val.length; i++) typed[o++] = val.charCodeAt(i);
+      var len = typed.length - 4, chunk = new Uint8Array(12 + len), dv = new DataView(chunk.buffer);
+      dv.setUint32(0, len); chunk.set(typed, 4); dv.setUint32(8 + len, crc32(typed));
+      var at = 33, out = new Uint8Array(png.length + chunk.length);
+      out.set(png.subarray(0, at)); out.set(chunk, at); out.set(png.subarray(at), at + chunk.length);
+      return 'data:image/png;base64,' + bytesToB64(out);
+    } catch (e) { return dataUrl; }
+  }
+  function extractData(bytes) {
+    var dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), p = 8;
+    while (p + 8 <= bytes.length) {
+      var len = dv.getUint32(p), type = String.fromCharCode(bytes[p + 4], bytes[p + 5], bytes[p + 6], bytes[p + 7]);
+      if (type === 'tEXt') {
+        var d = bytes.subarray(p + 8, p + 8 + len), z = d.indexOf(0);
+        if (z > 0 && String.fromCharCode.apply(null, d.subarray(0, z)) === DATA_KEY)
+          return new TextDecoder().decode(b64ToBytes(String.fromCharCode.apply(null, d.subarray(z + 1))));
+      }
+      if (type === 'IEND') break;
+      p += 12 + len;
+    }
+    return null;
+  }
+  function restore(v) {
+    if (!v || typeof v !== 'string') return Promise.resolve(false);
+    var items = readMetadata(v);
+    if (items && items.length) {
+      var it = items[0] || {};
+      if (it.base64) {
+        try { var t0 = extractData(b64ToBytes(String(it.base64).split(',')[1])); return Promise.resolve(t0 ? parse(t0) : false); }
+        catch (e) { return Promise.resolve(false); }
+      }
+      if (it.url) {
+        var u = /^https?:/i.test(it.url) ? it.url : jotformOrigin() + it.url;
+        return fetch(u, { credentials: 'include' }).then(function (r) { return r.arrayBuffer(); })
+          .then(function (buf) { var t1 = extractData(new Uint8Array(buf)); return t1 ? parse(t1) : false; })
+          .catch(function () { return false; });
+      }
+      return Promise.resolve(false);
+    }
+    if (/^data:image\/png/i.test(v)) {
+      try { var t = extractData(b64ToBytes(v.split(',')[1])); return Promise.resolve(t ? parse(t) : false); } catch (e) { return Promise.resolve(false); }
+    }
+    var md = /VITALSDATA:([A-Za-z0-9+\/=]+):END/.exec(v);
+    if (md) { try { return Promise.resolve(parse(new TextDecoder().decode(b64ToBytes(md[1])))); } catch (e) { return Promise.resolve(false); } }
+    if (/^https?:/i.test(v)) {
+      return fetch(v).then(function (r) { return r.arrayBuffer(); })
+        .then(function (buf) { var t = extractData(new Uint8Array(buf)); return t ? parse(t) : false; })
+        .catch(function () { return false; });
+    }
+    return Promise.resolve(parse(v));
+  }
+
+  // ---------- Plain HTML table mode ----------
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); }
+  function htmlTable() {
+    var cols = dataCols(), data = '<!--VITALSDATA:' + bytesToB64(new TextEncoder().encode(serialize())) + ':END-->';
+    if (!cols.length) return serialize() ? data : '';
+    var out = '<p><b>' + APP + ' (times ' + esc(zoneName()) + ')</b></p>';
+    for (var b = 0; b * perBlock < cols.length; b++) {
+      var slice = cols.slice(b * perBlock, (b + 1) * perBlock), blank = '';
+      for (var p = slice.length; p < perBlock; p++) blank += '<td></td>';
+      var first = b * perBlock + 1, last = first + slice.length - 1;
+      out += '<p>' + (first === last ? 'Time ' + first : 'Times ' + first + '–' + last) + '</p>';
+      out += '<table border="1" cellpadding="4" cellspacing="0" width="100%">';
+      out += '<tr><th width="22%">Vital sign<br>Time given in sending time zone: ' + esc(zoneName()) + '</th>';
+      slice.forEach(function (c) { out += '<th width="13%">' + esc(fmtDate(c.date) || 'No date') + '<br>' + esc(c.time ? c.time + (!zoneMins ? 'Z' : '') : 'No time') + '</th>'; });
+      out += blank.replace(/<td>/g, '<th width="13%">').replace(/<\/td>/g, '</th>') + '</tr>';
+      ROWS.forEach(function (row) {
+        out += '<tr><td>' + esc(row.label) + '<br>' + esc(row.unit) + '</td>';
+        slice.forEach(function (c) { out += '<td>' + esc(rowText(c, row)) + '</td>'; });
+        out += blank + '</tr>';
+      });
+      out += '<tr><td><b>Initials</b></td>';
+      slice.forEach(function (c) { out += '<td><b>' + esc(c.initials) + '</b></td>'; });
+      out += blank + '</tr>';
+      if (rcvMins !== null) {
+        out += '<tr><td><b>Receiving Facility Date and Time</b><br>' + esc(offsetLabel(rcvMins)) + '</td>';
+        slice.forEach(function (c) { var rt = receivingTime(c); out += '<td>' + (rt ? esc(fmtDate(rt.date)) + '<br>' + esc(rt.time) : '') + '</td>'; });
+        out += blank + '</tr>';
+      }
+      out += '</table>';
+    }
+    return out + data;
+  }
+
+  function outputValue() { return mode === 'image' ? imageOutput() : mode === 'html' ? htmlTable() : serialize(); }
+
+  // ---------- Settings ----------
+  // output: image (default, imagelinks metadata) | text | html.  perBlock: times per PDF block (default 6).  maxPerGraph: times per graph (default 12).
+  function setting(name) {
+    var v;
+    try { v = new URLSearchParams(location.search).get(name); } catch (e) {}
+    try { if (window.JFCustomWidget && JFCustomWidget.getWidgetSetting) v = JFCustomWidget.getWidgetSetting(name) || v; } catch (e) {}
+    return v;
+  }
+  function readSettings() {
+    var o = String(setting('output') || 'image').toLowerCase();
+    mode = (o === 'text' || o === 'html') ? o : 'image';
+    var p = parseInt(setting('perBlock'), 10); if (p >= 2 && p <= 12) perBlock = p;
+    var g = parseInt(setting('maxPerGraph') || setting('MaxPerGraph'), 10); if (g >= KEEP_WIDE + 1 && g <= 48) maxPerGraph = g;
+  }
+
+  // ---------- Preview ----------
+  var previewEl = document.getElementById('preview'), previewBtn = document.getElementById('togglePreview');
+  function refreshPreview() {
+    if (!previewEl.classList.contains('show')) return;
+    var url = drawBlocks();
+    if (url) previewEl.src = url; else previewEl.removeAttribute('src');
+    previewEl.style.display = url ? '' : 'none';
+  }
+  previewEl.addEventListener('load', function () { resize(); });
+  previewBtn.addEventListener('click', function () {
+    var show = !previewEl.classList.contains('show');
+    previewEl.classList.toggle('show', show);
+    previewBtn.textContent = show ? 'Hide preview' : 'Preview PDF layout';
+    previewBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+    refreshPreview(); resize();
+  });
+
+  function changed() {
+    validate();
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(function () {
+      if (window.JFCustomWidget) { try { JFCustomWidget.sendData({ value: outputValue() }); } catch (e) {} }
+      refreshPreview();
+      resize();
+    }, 300);
+    resize();
+  }
+  function resize() {
+    var h = Math.ceil(root.getBoundingClientRect().height) + 8;
+    if (h === lastH || !window.JFCustomWidget) return;
+    lastH = h;
+    try { JFCustomWidget.requestFrameResize({ height: h }); } catch (e) {}
+  }
+
+  document.getElementById('sortTimes').addEventListener('click', function () {
+    var moved = sortScreen(); render(); changed();
+    statusEl.textContent = statusEl.textContent || (moved ? 'Times sorted.' : 'Times are already in order.');
+  });
+  document.getElementById('addTime').addEventListener('click', function () {
+    var nc = blankCol(true);
+    state.cols.push(nc); sortScreen(); render(); changed();
+    var th = grid.querySelector('thead th[data-col="' + nc.id + '"]'), sc = grid.parentNode;
+    if (th) sc.scrollLeft = Math.max(0, th.offsetLeft - 175);
+  });
+
+  // Starting layout
+  readSettings();
+  state.cols = [blankCol(), blankCol(), blankCol(), blankCol()];
+  render();
+  refreshPreview();
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(root);
+
+  // Jotform hookup
+  window.VITALS_BOOT = function () {
+    if (booted || !window.JFCustomWidget) return;
+    booted = true;
+    JFCustomWidget.subscribe('ready', function (data) {
+      readSettings();
+      var v = data && data.value;
+      render();
+      restore(v).then(function (ok) {
+        render(); refreshPreview();
+        if (!ok && v && (/^(data:image|https?:)/i.test(v) || readMetadata(v))) {
+          statusEl.textContent = 'The saved record could not be reloaded here. The submitted copy is unchanged.';
+          statusEl.className = 'status bad';
+        }
+        lastH = 0; resize();
+      });
+    });
+    JFCustomWidget.subscribe('submit', function () {
+      var ok = validate();
+      JFCustomWidget.sendSubmit({ valid: ok, value: ok ? outputValue() : serialize() });
+    });
+  };
+
+  // Offline cache
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    try { navigator.serviceWorker.register('sw.js'); } catch (e) {}
+  }
+
+  // Test hooks (used only when the page is opened with ?selftest)
+  if (/selftest/.test(location.search)) window.__vitals = { state: state, serialize: serialize, parse: parse, validate: validate, render: render,
+    imageOutput: imageOutput, setZones: function (z, r) { zoneMins = z; zoneSet = true; rcvMins = r; }, drawBlocks: drawBlocks, restore: restore, htmlTable: htmlTable };
+})();
+</script>
+
+<!-- Load the Jotform widget library: local copy first (works offline), Jotform's CDN as fallback -->
+<script>
+(function () {
+  function boot() { if (window.VITALS_BOOT) window.VITALS_BOOT(); }
+  var s = document.createElement('script');
+  s.src = 'JotFormCustomWidget.min.js';
+  s.onload = boot;
+  s.onerror = function () {
+    var c = document.createElement('script');
+    c.src = 'https://js.jotform.com/JotFormCustomWidget.min.js';
+    c.onload = boot; c.onerror = boot;
+    document.head.appendChild(c);
+  };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
