@@ -56,7 +56,7 @@
   .clock{display:block;font-weight:600;font-size:12px;color:var(--accent);margin-top:6px}
   .clock span{display:block;font-weight:400;color:var(--muted)}
   .vname{font-weight:600}
-  .vsub{font-size:12px;color:var(--muted)}
+  .vunit{font-size:12px;font-weight:400;color:var(--muted);margin-left:4px}
   .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
   .pairrow, .o2row{display:flex;gap:4px;align-items:center}
   .pairrow input{min-width:0;flex:1 1 50%;text-align:center}
@@ -279,9 +279,10 @@
 
     var tb = el('tbody');
     ROWS.forEach(function (row) {
-      var name = el('div', { 'class': 'vname' }, [ROWCOLOR[row.key] ? el('span', { 'class': 'sw', style: 'background:' + ROWCOLOR[row.key] }) : null, row.label]);
+      var name = el('div', { 'class': 'vname' }, [ROWCOLOR[row.key] ? el('span', { 'class': 'sw', style: 'background:' + ROWCOLOR[row.key], title: 'Graphed' }) : null,
+        row.label, el('span', { 'class': 'vunit' }, ['(' + row.unit + ')'])]);
       var tr = el('tr', null, [el('th', { 'class': 'rowh', scope: 'row' }, [name,
-        el('div', { 'class': 'vsub' }, [row.unit + (row.graphed ? ' · graphed' : '')])])]);
+        ])]);
       state.cols.forEach(function (c, i) {
         var at = ' at time ' + (i + 1), body;
         if (row.pair) {
@@ -574,7 +575,7 @@
   function drawPage(blocks, graphs) {
     var cols = dataCols();
     if (!cols.length) return '';
-    var W = 760, LBL = 170, CW = (W - LBL) / perBlock, HEAD = 58, ROW = 36, RCV = rcvMins !== null ? 54 : 0, GAP = 22, TITLE = 30, LABEL = 22, S = 2;
+    var W = 760, LBL = 170, CW = (W - LBL) / perBlock, HEAD = 58, ROW = 24, RCV = rcvMins !== null ? 54 : 0, GAP = 22, TITLE = 30, LABEL = 22, S = 2;
     var F = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
     var nBlocks = Math.max(1, Math.ceil(cols.length / perBlock));
     var gridH = HEAD + ROW * ROWS.length + ROW + RCV, blockH = LABEL + gridH;
@@ -621,8 +622,9 @@
       });
       ROWS.forEach(function (row, r) {
         var ry = top + HEAD + r * ROW + ROW / 2;
-        x.font = '13px ' + F; x.fillStyle = '#000'; x.fillText(row.label, 6, ry - 7);
-        x.font = '11px ' + F; x.fillStyle = '#555'; x.fillText(row.unit, 6, ry + 9);
+        x.font = '13px ' + F; x.fillStyle = '#000'; x.fillText(row.label, 6, ry);
+        var lw = x.measureText(row.label).width;
+        x.font = '11px ' + F; x.fillStyle = '#555'; x.fillText(fit(x, '(' + row.unit + ')', LBL - lw - 16), 6 + lw + 5, ry);
         x.fillStyle = '#000'; x.font = '13px ' + F;
         slice.forEach(function (c, i) { var t = rowText(c, row); if (t) x.fillText(fit(x, t, CW - 10), LBL + i * CW + 5, ry); });
       });
@@ -688,12 +690,11 @@
     for (var b = 0; b < nb; b++) {
       var url = drawPage([b], []);
       if (!url) continue;
-      var first = b * perBlock + 1;
-      items.push({ name: 'VITALS_times_' + first + '-' + (first + perBlock - 1) + '.png', base64: url });
+      items.push({ name: '', base64: url }); // blank name: Jotform prints the name under each image
     }
     for (var g = 0; g < ng; g++) {
       var gu = drawPage([], [g]);
-      if (gu) items.push({ name: 'VITALS_graph_' + (g + 1) + '.png', base64: gu });
+      if (gu) items.push({ name: '', base64: gu });
     }
     if (!items.length) return '';
     items[0].base64 = embedData(items[0].base64, serialize());
@@ -795,7 +796,7 @@
       slice.forEach(function (c) { out += '<th width="13%">' + esc(fmtDate(c.date) || 'No date') + '<br>' + esc(c.time ? c.time + (!zoneMins ? 'Z' : '') : 'No time') + '</th>'; });
       out += blank.replace(/<td>/g, '<th width="13%">').replace(/<\/td>/g, '</th>') + '</tr>';
       ROWS.forEach(function (row) {
-        out += '<tr><td>' + esc(row.label) + '<br>' + esc(row.unit) + '</td>';
+        out += '<tr><td>' + esc(row.label) + ' (' + esc(row.unit) + ')</td>';
         slice.forEach(function (c) { out += '<td>' + esc(rowText(c, row)) + '</td>'; });
         out += blank + '</tr>';
       });
